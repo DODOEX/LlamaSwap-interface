@@ -75,13 +75,30 @@ export async function getTokenList() {
 		.flat();
 
 	const tokensByChain = mapValues(
-		groupBy([...nativeTokens, ...ownTokenList, ...sushiList.tokens, ...oneInchList, ...ownList], 'chainId'),
-		(val) => uniqBy(val, (token: IToken) => token.address.toLowerCase())
+		groupBy(
+			[...nativeTokens, ...ownTokenList, ...sushiList.tokens, ...oneInchList, ...ownList].filter(
+				(token) => {
+					if (typeof token.address !== 'string' || !token.address) {
+						console.warn('Malformed token (missing address):', token);
+						return false;
+					}
+					return true;
+				}
+			),
+			'chainId'
+		),
+		(val) => uniqBy(val, (token: IToken) => typeof token.address === 'string' && token.address ? token.address.toLowerCase() : '')
 	);
 
 	let tokensFiltered = mapValues(tokensByChain, (val, key) => {
 		return val
-			.filter((token) => typeof token.address === 'string' && !tokensToRemove[key]?.[token.address.toLowerCase()])
+			.filter((token) => {
+				if (typeof token.address !== 'string' || !token.address) {
+					console.warn('Malformed token (missing address):', token);
+					return false;
+				}
+				return !tokensToRemove[key]?.[token.address.toLowerCase()];
+			})
 			.map((token) => ({ ...token, address: token.address.toLowerCase() }));
 	});
 
