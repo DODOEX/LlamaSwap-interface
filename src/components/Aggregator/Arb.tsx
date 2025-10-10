@@ -870,7 +870,7 @@ export function AggregatorContainer() {
 
 	return (
 		<Wrapper>
-			<Heading>Arbitrum Airdrop X</Heading>
+			<Heading>Arbitrum Airdrop</Heading>.
 
 			<Text color={'orange.400'} fontSize="16px" mb={'8px'}>
 				To get your txs accepted you need to increase priority fee and max fee in metamask.

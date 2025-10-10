@@ -115,29 +115,40 @@ console.time('[getTokenList] token processing');
 	if (malformedTokens.length > 0) {
 		console.warn(`Malformed tokens skipped: ${malformedTokens.length}`);
 	}
+	console.time('[getTokenList] tokensByChain grouping');
 	const tokensByChain = mapValues(
 		groupBy(validTokens, 'chainId'),
 		(val) => uniqBy(val, (token: IToken) => token.address.toLowerCase()).slice(0, 250) // limit to 250 tokens per chain
 	);
+	console.timeEnd('[getTokenList] tokensByChain grouping');
+	console.log('[getTokenList] tokensByChain chains:', Object.keys(tokensByChain).length);
 
+	console.time('[getTokenList] tokensFiltered mapping');
 	let tokensFiltered = mapValues(tokensByChain, (val, key) => {
 		return val
 			.filter((token) => !tokensToRemove[key]?.[token.address.toLowerCase()])
 			.map((token) => ({ ...token, address: token.address.toLowerCase() }));
 	});
+	console.timeEnd('[getTokenList] tokensFiltered mapping');
 
+	console.time('[getTokenList] fixTotkens');
 	tokensFiltered = fixTotkens(tokensFiltered);
+	console.timeEnd('[getTokenList] fixTotkens');
 
+	console.time('[getTokenList] getTopTokensByChain');
 	// get top tokens on each chain
 	const topTokensByChain = await Promise.allSettled(
 		Object.keys(tokensFiltered).map((chain) => getTopTokensByChain(chain))
 	);
+	console.timeEnd('[getTokenList] getTopTokensByChain');
 
+	console.time('[getTokenList] topTokensByVolume processing');
 	const topTokensByVolume = Object.fromEntries(
 		topTokensByChain
 			.map((chain) => (chain.status === 'fulfilled' ? chain.value : null))
 			.filter((chain) => chain !== null && chain[1].length > 0 && tokensFiltered[chain[0]])
 	);
+	console.timeEnd('[getTokenList] topTokensByVolume processing');
 
 	// store unique tokens by chain
 	const uniqueTokenList = {};
@@ -296,15 +307,32 @@ const getTokensData = async ([chainId, tokens]: [string, Array<string>]): Promis
 const getTopTokensByChain = async (chainId) => {
 	try {
 		if (!dexToolsChainMap[chainId]) {
-			throw new Error(`${chainId} not supported by dex tools.`);
+			console.log(`[getTopTokensByChain] ${chainId} not supported by dex tools.`);
+			return [chainId, []];
 		}
 
+		console.time(`[getTopTokensByChain] ${chainId}`);
+		
+		const controller = new AbortController();
+		const timeoutId = setTimeout(() => controller.abort(), 10000); // 10 second timeout
+		
 		const res = await fetch(
-			`https://www.dextools.io/shared/analytics/pairs?limit=200&interval=24h&chain=${dexToolsChainMap[chainId]}`
-		).then((res) => res.json());
+			`https://www.dextools.io/shared/analytics/pairs?limit=200&interval=24h&chain=${dexToolsChainMap[chainId]}`,
+			{ signal: controller.signal }
+		);
+		
+		clearTimeout(timeoutId);
+		const data = await res.json();
+		console.timeEnd(`[getTopTokensByChain] ${chainId}`);
+		console.log(`[getTopTokensByChain] ${chainId} returned:`, data?.data?.length || 0);
 
-		return [chainId, res.data || []];
+		return [chainId, data?.data || []];
 	} catch (error) {
+		if (error.name === 'AbortError') {
+			console.error(`[getTopTokensByChain] ${chainId} timeout`);
+		} else {
+			console.error(`[getTopTokensByChain] ${chainId} error:`, error.message);
+		}
 		return [chainId, []];
 	}
 };
