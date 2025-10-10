@@ -35,70 +35,94 @@ const fixTotkens = (tokenlist) => {
 	//RSR address
 	// tokenlist[1].find(({ address }) => address.toLowerCase() === '0x8762db106b2c2a0bccb3a80d1ed41273552616e8').address =
 	// 	'0x320623b8e4ff03373931769a31fc52a4e78b5d70';
-	// XDAI -> DAI
-	tokenlist[1].find(({ address }) => address.toLowerCase() === '0x6b175474e89094c44da98b954eedeac495271d0f').symbol =
-		'DAI';
+		// XDAI -> DAI
+		const daiToken = tokenlist[1].find(({ address }) => address.toLowerCase() === '0x6b175474e89094c44da98b954eedeac495271d0f');
+		if (daiToken) {
+			daiToken.symbol = 'DAI';
+		}
 
-	tokenlist[1].find(
-		({ address }) => address.toLowerCase() === '0x249cA82617eC3DfB2589c4c17ab7EC9765350a18'.toLowerCase()
-	).logoURI = protoclIconUrl('verse');
+		const verseToken = tokenlist[1].find(
+			({ address }) => address.toLowerCase() === '0x249cA82617eC3DfB2589c4c17ab7EC9765350a18'.toLowerCase()
+		);
+		if (verseToken) {
+			verseToken.logoURI = protoclIconUrl('verse');
+		}
 
 	return tokenlist;
 };
 
 export async function getTokenList() {
+	console.time('[getTokenList] total');
+	
+	// Helper for timeout-controlled fetch
+	const fetchWithTimeout = async (url, timeoutMs = 10000) => {
+		const controller = new AbortController();
+		const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+		
+		try {
+			const res = await fetch(url, { signal: controller.signal });
+			clearTimeout(timeoutId);
+			return res.json();
+		} catch (err) {
+			clearTimeout(timeoutId);
+			if (err.name === 'AbortError') {
+				console.error(`Fetch timeout: ${url}`);
+			} else {
+				console.error(`Fetch error: ${url}`, err);
+			}
+			return null;
+		}
+	};
+
 	// const uniList = await fetch('https://tokens.uniswap.org/').then((r) => r.json());
 	// const sushiList = await fetch('https://token-list.sushi.com/').then((r) => r.json());
+// ...existing code...
+console.time('[getTokenList] oneInch fetch');
+const oneInch = await Promise.all(
+	Object.values(oneInchChains).map(async (chainId) =>
+		fetchWithTimeout(`https://tokens.1inch.io/v1.1/${chainId}`)
+	)
+);
+console.timeEnd('[getTokenList] oneInch fetch');
+console.log('[getTokenList] oneInch length:', oneInch.length);
 
-	const oneInch = await Promise.all(
-		Object.values(oneInchChains).map(async (chainId) =>
-			fetch(`https://tokens.1inch.io/v1.1/${chainId}`).then((r) => r.json())
-		)
-	);
-	// const hecoList = await fetch('https://token-list.sushi.com/').then((r) => r.json()); // same as sushi
-	// const lifiList = await fetch('https://li.quest/v1/tokens').then((r) => r.json());
+console.time('[getTokenList] sushi/gecko/logos/own fetch');
+const [sushiList, geckoList, logos, ownList] = await Promise.all([
+	fetchWithTimeout('https://token-list.sushi.com/'),
+	fetchWithTimeout('https://defillama-datasets.llama.fi/tokenlist/all.json'),
+	fetchWithTimeout('https://defillama-datasets.llama.fi/tokenlist/logos.json'),
+	fetchWithTimeout('https://raw.githubusercontent.com/0xngmi/tokenlists/master/canto.json')
+]);
+console.timeEnd('[getTokenList] sushi/gecko/logos/own fetch');
+console.log('[getTokenList] sushiList.tokens:', sushiList?.tokens?.length);
+console.log('[getTokenList] geckoList:', geckoList?.length);
+console.log('[getTokenList] logos:', Object.keys(logos || {}).length);
+console.log('[getTokenList] ownList:', ownList?.length);
 
-	const [sushiList, geckoList, logos, ownList] = await Promise.all([
-		fetch('https://token-list.sushi.com/').then((r) => r.json()),
-		fetch('https://defillama-datasets.llama.fi/tokenlist/all.json').then((res) => res.json()),
-		fetch('https://defillama-datasets.llama.fi/tokenlist/logos.json').then((res) => res.json()),
-		fetch('https://raw.githubusercontent.com/0xngmi/tokenlists/master/canto.json').then((res) => res.json())
-	]);
-
+console.time('[getTokenList] token processing');
 	const oneInchList = Object.values(oneInchChains)
 		.map((chainId, i) =>
-			Object.values(oneInch[i]).map((token: { address: string }) => ({
+			oneInch[i] ? Object.values(oneInch[i]).map((token: { address: string }) => ({
 				...token,
 				chainId
-			}))
+			})) : []
 		)
 		.flat();
 
+	const allTokens = [...nativeTokens, ...ownTokenList, ...(sushiList?.tokens || []), ...oneInchList, ...(ownList || [])];
+	const malformedTokens = allTokens.filter(token => typeof token.address !== 'string' || !token.address);
+	const validTokens = allTokens.filter(token => typeof token.address === 'string' && token.address);
+	if (malformedTokens.length > 0) {
+		console.warn(`Malformed tokens skipped: ${malformedTokens.length}`);
+	}
 	const tokensByChain = mapValues(
-		groupBy(
-			[...nativeTokens, ...ownTokenList, ...sushiList.tokens, ...oneInchList, ...ownList].filter(
-				(token) => {
-					if (typeof token.address !== 'string' || !token.address) {
-						console.warn('Malformed token (missing address):', token);
-						return false;
-					}
-					return true;
-				}
-			),
-			'chainId'
-		),
-		(val) => uniqBy(val, (token: IToken) => typeof token.address === 'string' && token.address ? token.address.toLowerCase() : '')
+		groupBy(validTokens, 'chainId'),
+		(val) => uniqBy(val, (token: IToken) => token.address.toLowerCase()).slice(0, 250) // limit to 250 tokens per chain
 	);
 
 	let tokensFiltered = mapValues(tokensByChain, (val, key) => {
 		return val
-			.filter((token) => {
-				if (typeof token.address !== 'string' || !token.address) {
-					console.warn('Malformed token (missing address):', token);
-					return false;
-				}
-				return !tokensToRemove[key]?.[token.address.toLowerCase()];
-			})
+			.filter((token) => !tokensToRemove[key]?.[token.address.toLowerCase()])
 			.map((token) => ({ ...token, address: token.address.toLowerCase() }));
 	});
 
@@ -163,7 +187,7 @@ export async function getTokenList() {
 						: null;
 
 				const volume24h =
-					topTokensByVolume[chain]?.find((item) => item['_id']?.token === t.address)?.['volume24h'] ?? 0;
+					topTokensByVolume[chain]?.find((item => item['_id']?.token === t.address))?.['volume24h'] ?? 0;
 
 				return {
 					...t,
@@ -198,7 +222,8 @@ export async function getTokenList() {
 		tokenlist[chain] = [...formatAndSortTokens(tokensFiltered[chain] || [], chain), ...(cgList[chain] || [])];
 	}
 
-	return tokenlist;
+		console.timeEnd('[getTokenList] total');
+		return tokenlist;
 }
 
 // use multicall to fetch tokens name, symbol and decimals

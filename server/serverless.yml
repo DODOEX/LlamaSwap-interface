@@ -1,4 +1,4 @@
-service: llamaswap-backend
+service: Meta-Pool Exchange-backend
 
 package:
   individually: true

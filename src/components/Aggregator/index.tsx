@@ -845,7 +845,7 @@ export function AggregatorContainer({ tokenList, sandwichList }) {
 
 	return (
 		<Wrapper>
-			<Heading>Meta-Aggregator</Heading>
+			<Heading>Meta-Pool-Aggregator</Heading>
 			{isSettingsModalOpen ? (
 				<Settings
 					adapters={adaptersNames}

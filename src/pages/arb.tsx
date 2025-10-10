@@ -14,7 +14,7 @@ export async function getStaticProps() {
 
 export default function Aggregator(props) {
 	return (
-		<Layout title={`Meta-dex aggregator - DefiLlama`} defaultSEO>
+		<Layout title={`Meta-Pool Exchange - Aggregator`} defaultSEO>
 			<ConnectButton />
 			<AggregatorContainer {...props} />
 		</Layout>
